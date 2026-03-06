@@ -619,6 +619,24 @@
   word-break: break-word;
 }
 
+.guardTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.guardTag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--warning-text);
+  border: 1px solid var(--warning-border);
+  background-color: color-mix(in srgb, var(--warning-bg) 82%, transparent);
+}
+
 .cardStats {
   display: flex;
   flex-wrap: wrap;

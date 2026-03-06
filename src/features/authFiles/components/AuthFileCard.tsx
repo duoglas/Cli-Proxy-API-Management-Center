@@ -56,6 +56,26 @@ const resolveQuotaType = (file: AuthFileItem): QuotaProviderType | null => {
   return provider as QuotaProviderType;
 };
 
+const resolveConsecutiveFailures = (file: AuthFileItem): number => {
+	const raw = file['consecutive_failures'] ?? file.consecutiveFailures;
+	const value = Number(raw);
+	if (!Number.isFinite(value) || value <= 0) {
+		return 0;
+	}
+	return Math.round(value);
+};
+
+const resolveGuardQuarantined = (file: AuthFileItem): boolean =>
+	(file['quarantined'] as boolean) === true || file.quarantined === true;
+
+const resolveTempDisabledUntil = (file: AuthFileItem): string => {
+	const raw = file['temp_disabled_until'] ?? file.tempDisabledUntil;
+	return typeof raw === 'string' ? raw : '';
+};
+
+const resolveCleanupCandidate = (file: AuthFileItem): boolean =>
+	(file['cleanup_candidate'] as boolean) === true || file.cleanupCandidate === true;
+
 export function AuthFileCard(props: AuthFileCardProps) {
   const { t } = useTranslation();
   const {
@@ -106,6 +126,33 @@ export function AuthFileCard(props: AuthFileCardProps) {
   const rawStatusMessage = String(file['status_message'] ?? file.statusMessage ?? '').trim();
   const hasStatusWarning =
     Boolean(rawStatusMessage) && !HEALTHY_STATUS_MESSAGES.has(rawStatusMessage.toLowerCase());
+  const consecutiveFailures = resolveConsecutiveFailures(file);
+  const isQuarantined = resolveGuardQuarantined(file);
+  const tempDisabledUntil = resolveTempDisabledUntil(file);
+  const cleanupCandidate = resolveCleanupCandidate(file);
+  const guardTags: string[] = [];
+  if (isQuarantined) {
+    guardTags.push(t('auth_files.guard_quarantined', { defaultValue: '已隔离' }));
+  }
+  if (tempDisabledUntil) {
+    guardTags.push(
+      t('auth_files.guard_temp_disabled', {
+        defaultValue: '临时禁用至 {{time}}',
+        time: tempDisabledUntil,
+      })
+    );
+  }
+  if (consecutiveFailures > 0) {
+    guardTags.push(
+      t('auth_files.guard_consecutive_failures', {
+        defaultValue: '连续失败 {{count}} 次',
+        count: consecutiveFailures,
+      })
+    );
+  }
+  if (cleanupCandidate) {
+    guardTags.push(t('auth_files.guard_cleanup_candidate', { defaultValue: '清理候选' }));
+  }
 
   return (
     <div
@@ -153,6 +200,16 @@ export function AuthFileCard(props: AuthFileCardProps) {
           {rawStatusMessage && hasStatusWarning && (
             <div className={styles.healthStatusMessage} title={rawStatusMessage}>
               {rawStatusMessage}
+            </div>
+          )}
+
+          {guardTags.length > 0 && (
+            <div className={styles.guardTags}>
+              {guardTags.map((tag) => (
+                <span key={`${file.name}-${tag}`} className={styles.guardTag}>
+                  {tag}
+                </span>
+              ))}
             </div>
           )}
 
