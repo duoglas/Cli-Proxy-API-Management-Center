@@ -3,7 +3,7 @@
  */
 
 import { apiClient } from './client';
-import type { AuthFilesResponse } from '@/types/authFile';
+import type { AuthCleanupResponse, AuthFilesResponse, AuthHealthResponse } from '@/types/authFile';
 import type { OAuthModelAliasEntry } from '@/types';
 
 type StatusError = { status?: number };
@@ -104,6 +104,12 @@ const OAUTH_MODEL_ALIAS_ENDPOINT = '/oauth-model-alias';
 
 export const authFilesApi = {
   list: () => apiClient.get<AuthFilesResponse>('/auth-files'),
+
+  getHealth: (windowHours = 24) =>
+    apiClient.get<AuthHealthResponse>(`/auths/health?window_hours=${encodeURIComponent(String(windowHours))}`),
+
+  cleanup: (dryRun = false, windowHours = 24) =>
+    apiClient.post<AuthCleanupResponse>('/auths/cleanup', { dry_run: dryRun, window_hours: windowHours }),
 
   setStatus: (name: string, disabled: boolean) =>
     apiClient.patch<AuthFileStatusResponse>('/auth-files/status', { name, disabled }),

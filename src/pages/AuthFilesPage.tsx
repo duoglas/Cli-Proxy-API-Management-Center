@@ -46,6 +46,7 @@ import { useAuthFilesStats } from '@/features/authFiles/hooks/useAuthFilesStats'
 import { useAuthFilesStatusBarCache } from '@/features/authFiles/hooks/useAuthFilesStatusBarCache';
 import { readAuthFilesUiState, writeAuthFilesUiState } from '@/features/authFiles/uiState';
 import { useAuthStore, useNotificationStore, useThemeStore } from '@/stores';
+import { authFilesApi } from '@/services/api';
 import type { AuthFileItem } from '@/types';
 import styles from './AuthFilesPage.module.scss';
 
@@ -57,6 +58,7 @@ const BATCH_BAR_HIDDEN_TRANSFORM = 'translateX(-50%) translateY(56px)';
 export function AuthFilesPage() {
   const { t } = useTranslation();
   const showNotification = useNotificationStore((state) => state.showNotification);
+  const showConfirmation = useNotificationStore((state) => state.showConfirmation);
   const connectionStatus = useAuthStore((state) => state.connectionStatus);
   const resolvedTheme: ResolvedTheme = useThemeStore((state) => state.resolvedTheme);
   const pageTransitionLayer = usePageTransitionLayer();
@@ -72,6 +74,8 @@ export function AuthFilesPage() {
   const [selectedFile, setSelectedFile] = useState<AuthFileItem | null>(null);
   const [viewMode, setViewMode] = useState<'diagram' | 'list'>('list');
   const [batchActionBarVisible, setBatchActionBarVisible] = useState(false);
+  const [healthChecking, setHealthChecking] = useState(false);
+  const [cleanupRunning, setCleanupRunning] = useState(false);
   const floatingBatchActionsRef = useRef<HTMLDivElement>(null);
   const batchActionAnimationRef = useRef<AnimationPlaybackControlsWithThen | null>(null);
   const previousSelectionCountRef = useRef(0);
@@ -220,6 +224,70 @@ export function AuthFilesPage() {
   const handleHeaderRefresh = useCallback(async () => {
     await Promise.all([loadFiles(), refreshKeyStats(), loadExcluded(), loadModelAlias()]);
   }, [loadFiles, refreshKeyStats, loadExcluded, loadModelAlias]);
+
+  const handleAuthHealthCheck = useCallback(async () => {
+    setHealthChecking(true);
+    try {
+      const result = await authFilesApi.getHealth(24);
+      showNotification(
+        t('auth_files.guard_health_summary', {
+          defaultValue: '健康检查完成：共 {{total}} 个凭证，清理候选 {{candidates}} 个。',
+          total: result.total ?? 0,
+          candidates: result.candidates ?? 0,
+        }),
+        'info'
+      );
+      await loadFiles();
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : '';
+      showNotification(
+        t('auth_files.guard_health_failed', {
+          defaultValue: '健康检查失败：{{message}}',
+          message,
+        }),
+        'error'
+      );
+    } finally {
+      setHealthChecking(false);
+    }
+  }, [loadFiles, showNotification, t]);
+
+  const handleAuthCleanup = useCallback(() => {
+    showConfirmation({
+      title: t('auth_files.guard_cleanup_title', { defaultValue: '执行凭证清理' }),
+      message: t('auth_files.guard_cleanup_confirm', {
+        defaultValue: '将隔离近24小时内 100% 失败 的凭证。是否继续？',
+      }),
+      variant: 'danger',
+      confirmText: t('common.confirm'),
+      onConfirm: async () => {
+        setCleanupRunning(true);
+        try {
+          const result = await authFilesApi.cleanup(false, 24);
+          showNotification(
+            t('auth_files.guard_cleanup_summary', {
+              defaultValue: '清理完成：候选 {{candidates}} 个，已更新 {{updated}} 个。',
+              candidates: result.candidates ?? 0,
+              updated: result.updated ?? 0,
+            }),
+            'success'
+          );
+          await loadFiles();
+        } catch (error: unknown) {
+          const message = error instanceof Error ? error.message : '';
+          showNotification(
+            t('auth_files.guard_cleanup_failed', {
+              defaultValue: '清理失败：{{message}}',
+              message,
+            }),
+            'error'
+          );
+        } finally {
+          setCleanupRunning(false);
+        }
+      },
+    });
+  }, [loadFiles, showConfirmation, showNotification, t]);
 
   useHeaderRefresh(handleHeaderRefresh);
 
@@ -469,6 +537,24 @@ export function AuthFilesPage() {
           <div className={styles.headerActions}>
             <Button variant="secondary" size="sm" onClick={handleHeaderRefresh} disabled={loading}>
               {t('common.refresh')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={handleAuthHealthCheck}
+              disabled={loading || healthChecking || cleanupRunning}
+              loading={healthChecking}
+            >
+              {t('auth_files.guard_health_button', { defaultValue: '健康检查' })}
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              onClick={handleAuthCleanup}
+              disabled={loading || healthChecking || cleanupRunning}
+              loading={cleanupRunning}
+            >
+              {t('auth_files.guard_cleanup_button', { defaultValue: '清理100%失败' })}
             </Button>
             <Button
               size="sm"
